@@ -15,7 +15,7 @@ class CustomLeakyReLUImpl(torch.autograd.Function):
 
     @staticmethod
     def forward(ctx, x, alpha):
-        
+        return torch.where(x > 0, x, alpha * x)
 
 class CustomLeakyReLU(nn.Module):
     def __init__(self, alpha):
@@ -52,7 +52,7 @@ def setup_seed(seed):
     torch.backends.cudnn.deterministic = True
 
 def export_norm_onnx(input, model):
-    
+    current_path = os.path.dirname(__file__)
     file = current_path + "/../../models/onnx/sample_customLeakyReLU.onnx"
     torch.onnx.export(
         model         = model, 

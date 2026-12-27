@@ -1,4 +1,4 @@
-name: Build CUDA Chapters
+name: Build CUDA and Python Chapters
 
 on:
   push:
@@ -16,6 +16,11 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
 
       - name: Install build dependencies
         run: |
@@ -54,6 +59,39 @@ jobs:
           cmake --build /tmp/cnpy/build -j"$(nproc)"
           sudo cmake --install /tmp/cnpy/build
           sudo ldconfig
+
+      - name: Compile Python sources
+        run: |
+          set -u
+          mkdir -p build-logs
+          mapfile -t pyfiles < <(
+            find \
+              chapter3-tensorrt-basics-and-onnx \
+              chapter5-tensorrt-api-basics \
+              chapter6-deploy-classification-and-inference-design \
+              chapter7-deploy-yolo-detection \
+              -type f -name '*.py' | sort
+          )
+          failed=()
+          for file in "${pyfiles[@]}"; do
+            if python -m py_compile "${file}" > /tmp/py-compile.log 2>&1; then
+              echo "SUCCESS: ${file}"
+            else
+              echo "FAILURE: ${file}"
+              cat /tmp/py-compile.log
+              {
+                echo "FAILURE: ${file}"
+                cat /tmp/py-compile.log
+              } >> build-logs/python-compile.log
+              failed+=("${file}")
+            fi
+          done
+          if [ "${#failed[@]}" -ne 0 ]; then
+            echo "The following Python files failed to compile:"
+            printf ' - %s\n' "${failed[@]}"
+            exit 1
+          fi
+          echo "All ${#pyfiles[@]} Python files compiled successfully."
 
       - name: Build chapter2 and later CUDA projects
         run: |
