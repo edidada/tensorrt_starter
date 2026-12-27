@@ -1,0 +1,123 @@
+name: Build CUDA Chapters
+
+on:
+  push:
+    branches:
+      - edidada/main
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    env:
+      CUDA_DIR: /usr/local/cuda-12.2
+      TENSORRT_INSTALL_DIR: /usr
+      OPENCV_INSTALL_DIR: /usr/include/opencv4
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          set -e
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential cmake git pkg-config wget ca-certificates \
+            libopencv-dev
+          wget -q https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2204/x86_64/cuda-keyring_1.1-1_all.deb
+          sudo dpkg -i cuda-keyring_1.1-1_all.deb
+          sudo apt-get update
+          sudo apt-get install -y \
+            cuda-nvcc-12-2 \
+            cuda-cudart-dev-12-2 \
+            libcublas-dev-12-2 \
+            'libcudnn8=8.9.5.29-1+cuda12.2' \
+            'libcudnn8-dev=8.9.5.29-1+cuda12.2' \
+            'libnvinfer8=8.6.1.6-1+cuda12.0' \
+            'libnvinfer-dev=8.6.1.6-1+cuda12.0' \
+            'libnvinfer-headers-dev=8.6.1.6-1+cuda12.0' \
+            'libnvinfer-plugin8=8.6.1.6-1+cuda12.0' \
+            'libnvinfer-plugin-dev=8.6.1.6-1+cuda12.0' \
+            'libnvinfer-headers-plugin-dev=8.6.1.6-1+cuda12.0' \
+            'libnvonnxparsers8=8.6.1.6-1+cuda12.0' \
+            'libnvonnxparsers-dev=8.6.1.6-1+cuda12.0'
+          sudo ln -sfn /usr/local/cuda-12.2 /usr/local/cuda-12
+          nvcc --version
+          pkg-config --modversion opencv4
+
+      - name: Install cnpy
+        run: |
+          set -e
+          git clone --depth 1 https://github.com/rogersce/cnpy.git /tmp/cnpy
+          cmake -S /tmp/cnpy -B /tmp/cnpy/build -DCMAKE_INSTALL_PREFIX=/usr/local
+          cmake --build /tmp/cnpy/build -j"$(nproc)"
+          sudo cmake --install /tmp/cnpy/build
+          sudo ldconfig
+
+      - name: Build chapter2 and later CUDA projects
+        run: |
+          set -u
+          projects=(
+            chapter2-cuda-programming/2.1-dim_and_index
+            chapter2-cuda-programming/2.2-cpp_cuda_interactive
+            chapter2-cuda-programming/2.3-matmul-basic
+            chapter2-cuda-programming/2.4-error-handler
+            chapter2-cuda-programming/2.5-device-info
+            chapter2-cuda-programming/2.6-nsight-system-and-compute
+            chapter2-cuda-programming/2.7-matmul-shared-memory
+            chapter2-cuda-programming/2.8-bank-conflict
+            chapter2-cuda-programming/2.9-stream-and-event
+            chapter2-cuda-programming/2.10-bilinear-interpolation
+            chapter2-cuda-programming/2.11-bilinear-interpolation-template
+            chapter2-cuda-programming/2.12-affine-transformation
+            chapter5-tensorrt-api-basics/5.2-load-model
+            chapter5-tensorrt-api-basics/5.3-infer-model
+            chapter5-tensorrt-api-basics/5.4-print-structure
+            chapter5-tensorrt-api-basics/5.5-build-model
+            chapter5-tensorrt-api-basics/5.6-build-sub-graph
+            chapter5-tensorrt-api-basics/5.7-custom-basic-trt-plugin
+            chapter5-tensorrt-api-basics/5.8-plugin-unit-test
+            chapter6-deploy-classification-and-inference-design/6.0-preprocess-speed-compare
+            chapter6-deploy-classification-and-inference-design/6.1-deploy-classification
+            chapter6-deploy-classification-and-inference-design/6.2-deploy-classification-advanced
+            chapter6-deploy-classification-and-inference-design/6.3-in8-calibration
+            chapter6-deploy-classification-and-inference-design/6.4-trt-engine-inspector
+            chapter7-deploy-yolo-detection/7.1-load-save-tensor
+            chapter7-deploy-yolo-detection/7.2-affine-transformation
+            chapter7-deploy-yolo-detection/7.3-deploy-yolo-basic
+            chapter7-deploy-yolo-detection/7.4-quantization-analysis
+            chapter7-deploy-yolo-detection/7.5-deploy-yolo-multitask
+          )
+          mkdir -p build-logs
+          failed=()
+          for dir in "${projects[@]}"; do
+            echo "::group::Build ${dir}"
+            log="build-logs/$(echo "${dir}" | tr '/' '_').log"
+            if make -C "${dir}" -j"$(nproc)" \
+              CUDA_DIR="${CUDA_DIR}" \
+              TENSORRT_INSTALL_DIR="${TENSORRT_INSTALL_DIR}" \
+              OPENCV_INSTALL_DIR="${OPENCV_INSTALL_DIR}" \
+              all > "${log}" 2>&1; then
+              echo "SUCCESS: ${dir}"
+              tail -n 5 "${log}"
+            else
+              echo "FAILURE: ${dir}"
+              cat "${log}"
+              failed+=("${dir}")
+            fi
+            echo "::endgroup::"
+          done
+          if [ "${#failed[@]}" -ne 0 ]; then
+            echo "The following projects failed to build:"
+            printf ' - %s\n' "${failed[@]}"
+            exit 1
+          fi
+          echo "All ${#projects[@]} projects built successfully."
+
+      - name: Upload build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: build-logs
+          if-no-files-found: ignore

@@ -64,6 +64,7 @@ update: $(APP)
 	@echo finished updating $<
 
 $(TARGET_SO): $(APP_DEPS) $(APP_OBJS)
+	@mkdir -p lib
 	@$(CUCC) $(CUDAFLAGS) $(APP_OBJS) -o $@ $(LIBS) $(INCS)
 	@echo finished building custom_plugin.so
 
