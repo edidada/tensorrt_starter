@@ -42,7 +42,8 @@ jobs:
             'libnvonnxparsers8=8.6.1.6-1+cuda12.0' \
             'libnvonnxparsers-dev=8.6.1.6-1+cuda12.0'
           sudo ln -sfn /usr/local/cuda-12.2 /usr/local/cuda-12
-          nvcc --version
+          echo "/usr/local/cuda-12.2/bin" >> "${GITHUB_PATH}"
+          /usr/local/cuda-12.2/bin/nvcc --version
           pkg-config --modversion opencv4
 
       - name: Install cnpy
